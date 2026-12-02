@@ -8,12 +8,17 @@ vi.mock("../model/analyticsModel", () => ({
 vi.mock("../model/rankedModel", () => ({
 	getCardStats: vi.fn(),
 }));
+vi.mock("../model/collectionModel", () => ({
+	grantAllCards: vi.fn(),
+}));
 
 import { getCardStats } from "../model/rankedModel";
-import { getAdminCardStats } from "./adminController";
+import { grantAllCards } from "../model/collectionModel";
+import { getAdminCardStats, grantAllCardsToSelf } from "./adminController";
 
 const mocked = {
 	getCardStats: getCardStats as ReturnType<typeof vi.fn>,
+	grantAllCards: grantAllCards as ReturnType<typeof vi.fn>,
 };
 
 const mockRes = (): Response => {
@@ -55,5 +60,30 @@ describe("getAdminCardStats", () => {
 		await getAdminCardStats({} as Request, res);
 
 		expect(res.status).toHaveBeenCalledWith(500);
+	});
+});
+
+describe("grantAllCardsToSelf", () => {
+	beforeEach(() => vi.resetAllMocks());
+
+	it("grants to the caller's own id, never to an id taken from the request body", async () => {
+		mocked.grantAllCards.mockResolvedValue(376);
+		const res = mockRes();
+		const req = { user: { id: 7 }, body: { userId: 99 } } as unknown as Request;
+
+		await grantAllCardsToSelf(req, res);
+
+		expect(mocked.grantAllCards).toHaveBeenCalledWith(7);
+		expect(res.status).toHaveBeenCalledWith(200);
+		expect(res.json).toHaveBeenCalledWith({ cards: 376 });
+	});
+
+	it("answers 401 and grants nothing without a user payload", async () => {
+		const res = mockRes();
+
+		await grantAllCardsToSelf({} as Request, res);
+
+		expect(mocked.grantAllCards).not.toHaveBeenCalled();
+		expect(res.status).toHaveBeenCalledWith(401);
 	});
 });
