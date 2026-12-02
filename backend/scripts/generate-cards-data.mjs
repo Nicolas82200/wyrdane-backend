@@ -83,6 +83,10 @@ const RACE_BY_INT = {
   4: "Mort-Vivant",
   5: "Demon",
   6: "Abomination",
+  // 7 = Race.Type.ARTIFACT : race neutre, sans carte-ressource ni pool de mana
+  // dédié. Elle n'est pas une catégorie de pack (PACK_RACES, currencyModel) :
+  // ces cartes ne se tirent qu'en pack multirace.
+  7: "Artefact",
 };
 const TYPE_MAP = {
   Minion: "Serviteur",
