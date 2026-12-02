@@ -89,13 +89,24 @@ const grantCard = async (
 // pour les cartes-ressource, qui n'ont pas de plafond de copies dans un deck.
 const DEV_GRANT_QUANTITY = 40;
 
-const grantAllCards = async (userId: number): Promise<void> => {
+// `GREATEST` plutôt qu'un `quantity = quantity` inerte : à la création d'un
+// compte le joueur ne possède rien, donc les deux sont équivalents, mais sur
+// un compte déjà en service (POST /api/admin/grant-all-cards) les cartes
+// déjà possédées en 1 ou 2 exemplaires sont complétées au lieu d'être
+// laissées en dessous du plafond de copies d'un deck. Jamais décroissant :
+// rejouer la requête ne retire rien à personne.
+const grantAllCards = async (userId: number): Promise<number> => {
 	await db.query(
 		`INSERT INTO user_cards (user_id, card_id, quantity)
 		 SELECT ?, id, ? FROM cards
-		 ON DUPLICATE KEY UPDATE quantity = quantity`,
+		 ON DUPLICATE KEY UPDATE quantity = GREATEST(quantity, VALUES(quantity))`,
 		[userId, DEV_GRANT_QUANTITY],
 	);
+	const [rows] = await db.query<(RowDataPacket & { total: number })[]>(
+		"SELECT COUNT(*) AS total FROM user_cards WHERE user_id = ? AND quantity > 0",
+		[userId],
+	);
+	return Number(rows[0]?.total ?? 0);
 };
 
 // Résout un lot de noms de cartes vers leurs id (voir POST
