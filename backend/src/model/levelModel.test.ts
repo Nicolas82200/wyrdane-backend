@@ -59,12 +59,12 @@ const makeConnection = (
 };
 
 describe("xpToReachNextLevel", () => {
-	it("grows linearly, +5 XP per level over 100", () => {
-		expect(xpToReachNextLevel(1)).toBe(105);
-		expect(xpToReachNextLevel(2)).toBe(110);
-		expect(xpToReachNextLevel(3)).toBe(115);
-		expect(xpToReachNextLevel(9)).toBe(145);
-		expect(xpToReachNextLevel(24)).toBe(220);
+	it("grows linearly from 50, +5 XP per level", () => {
+		expect(xpToReachNextLevel(1)).toBe(50);
+		expect(xpToReachNextLevel(2)).toBe(55);
+		expect(xpToReachNextLevel(3)).toBe(60);
+		expect(xpToReachNextLevel(9)).toBe(90);
+		expect(xpToReachNextLevel(24)).toBe(165);
 	});
 });
 
@@ -75,20 +75,20 @@ describe("applyXp", () => {
 	});
 
 	it("accumulates XP without leveling up when below the threshold", async () => {
-		const connection = makeConnection({ level: 1, xp: 20 });
+		const connection = makeConnection({ level: 1, xp: 10 });
 		const result = await applyXp(1, 30, connection);
 
 		expect(result.level).toBe(1);
-		expect(result.xp).toBe(50);
+		expect(result.xp).toBe(40);
 		expect(result.rewards).toEqual([]);
 	});
 
 	it("grants a flat gold reward on a level not divisible by 5", async () => {
-		const connection = makeConnection({ level: 1, xp: 90 });
+		const connection = makeConnection({ level: 1, xp: 20 });
 		const result = await applyXp(1, 50, connection);
 
 		expect(result.level).toBe(2);
-		expect(result.xp).toBe(35); // 90 + 50 - 105 (xpToReachNextLevel(1))
+		expect(result.xp).toBe(20); // 20 + 50 - 50 (xpToReachNextLevel(1))
 		expect(mockedCredit).toHaveBeenCalledWith(1, 50, "level_reward_gold", "level_2", connection); // 2e palier d'or (level % 5 === 2)
 		expect(result.rewards).toEqual([{ level: 2, type: "gold", gold: 50 }]);
 	});
@@ -178,8 +178,8 @@ describe("applyXp", () => {
 
 	it("grants a reward for every level crossed in a single large XP gain", async () => {
 		const connection = makeConnection({ level: 1, xp: 0 });
-		// xpToReachNextLevel(1)=105, (2)=110 : 215 XP franchit pile les niveaux 2 et 3.
-		const result = await applyXp(6, 215, connection);
+		// xpToReachNextLevel(1)=50, (2)=55 : 105 XP franchit pile les niveaux 2 et 3.
+		const result = await applyXp(6, 105, connection);
 
 		expect(result.level).toBe(3);
 		expect(result.xp).toBe(0);
