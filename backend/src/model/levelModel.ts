@@ -15,13 +15,17 @@ const XP_WIN_NETWORK = 50;
 const XP_LOSS_NETWORK = 15;
 
 // XP requise pour passer du niveau `level` à `level + 1` : croissance
-// linéaire, +5 XP de palier par niveau (105 au niveau 1, 110 au niveau 2,
-// 115 au niveau 3...). Contrairement à l'ancienne courbe géométrique, ne
+// linéaire, +5 XP de palier par niveau (50 au niveau 1, 55 au niveau 2,
+// 60 au niveau 3...). Contrairement à l'ancienne courbe géométrique, ne
 // dépend pas du seuil précédent — calcul direct, pas de dérive d'arrondi.
-const XP_CURVE_BASE = 100;
+// Le premier palier est volontairement calé sur XP_WIN_NETWORK : une seule
+// victoire réseau fait passer au niveau 2 (base abaissée de 100 à 50 le
+// 2026-12-10, qui accélère surtout les dix premiers niveaux — le pas étant
+// inchangé, le coût du niveau 100 ne baisse que de 16 %).
+const XP_CURVE_FIRST = 50;
 const XP_CURVE_STEP = 5;
 
-const xpToReachNextLevel = (level: number): number => XP_CURVE_BASE + XP_CURVE_STEP * level;
+const xpToReachNextLevel = (level: number): number => XP_CURVE_FIRST + XP_CURVE_STEP * (level - 1);
 
 // Multiplicateur appliqué à XP_WIN_NETWORK selon la série de victoires en
 // cours (ranked_stats.win_streak, incrémentée AVANT cet appel côté
