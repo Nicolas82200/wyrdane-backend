@@ -284,6 +284,18 @@ const buyPacks = async (
 		await debit(userId, PACK_COST * quantity, "pack_buy", undefined, connection);
 		await creditFreePacks(userId, quantity, connection, race);
 		await connection.commit();
+		// Hors transaction, même raison que dans openPack : l'achat est déjà
+		// commité, une progression de quête ratée ne doit pas le faire échouer.
+		// C'est ICI que vivent les quêtes « Achetez N packs » : le client achète
+		// toujours par cette route puis ouvre via openOwnedPack, qui ne compte
+		// que les quêtes « ouvrir » — sans cet appel, buy_packs_* ne bougeait
+		// jamais.
+		try {
+			const { level } = await getLevel(userId);
+			await progressForPackPurchase(userId, level, quantity);
+		} catch (error) {
+			console.error("buyPacks: échec de la progression de quête après commit", error);
+		}
 		return {
 			balance: await getBalance(userId),
 			free_packs: await getFreePacks(userId),
