@@ -203,7 +203,10 @@ const progressForMatch = async (
 		const progresses =
 			template.objective === "play_any" ||
 			(template.objective === "win_any" && won) ||
-			(counts && ((template.objective === "win" && won) || template.objective === "play_network")) ||
+			// « Jouez 1 partie multijoueur » compte aussi une invitation d'ami :
+			// seul GAGNER est exploitable avec un ami complice, pas jouer.
+			(template.objective === "play_network" && mode !== "solo") ||
+			(counts && template.objective === "win" && won) ||
 			(template.objective === "win_ranked" && won && isRankedMatch(mode));
 		if (progresses) {
 			await db.query("UPDATE onboarding_quests SET progress = LEAST(progress + 1, target) WHERE id = ?", [quest.id]);
@@ -211,17 +214,20 @@ const progressForMatch = async (
 	}
 };
 
-// Appelé depuis packModel.openPack, uniquement sur un achat réel (free ===
-// false) — contrairement à uniqueQuestModel.progressForPackOpen qui compte
-// aussi les packs gratuits, "acheter" ici doit refléter une vraie dépense
-// d'or.
-const progressForPackPurchase = async (userId: number, currentLevel: number): Promise<void> => {
+// Appelé depuis packModel.buyPacks (achat de packs mis en stock, le seul
+// chemin d'achat utilisé par le client) et packModel.openPack (achat+ouverture
+// immédiate, route historique), uniquement sur un achat réel — contrairement à
+// uniqueQuestModel.progressForPackOpen qui compte aussi les packs gratuits,
+// "acheter" ici doit refléter une vraie dépense d'or. `count` = nombre de packs
+// achetés d'un coup (buyPacks accepte une quantité).
+const progressForPackPurchase = async (userId: number, currentLevel: number, count = 1): Promise<void> => {
+	if (count <= 0) return;
 	const quests = await ensureOnboardingQuests(userId, currentLevel);
 	for (const quest of quests) {
 		if (quest.claimed_at !== null || quest.progress >= quest.target) continue;
 		const template = templateByCode(quest.quest_code);
 		if (template?.objective !== "buy_packs") continue;
-		await db.query("UPDATE onboarding_quests SET progress = LEAST(progress + 1, target) WHERE id = ?", [quest.id]);
+		await db.query("UPDATE onboarding_quests SET progress = LEAST(progress + ?, target) WHERE id = ?", [count, quest.id]);
 	}
 };
 

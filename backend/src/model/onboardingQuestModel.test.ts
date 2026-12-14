@@ -149,6 +149,19 @@ describe("progressForMatch", () => {
 		expect(mockedDb.query).toHaveBeenLastCalledWith(expect.stringContaining("SET progress = LEAST"), [1]);
 	});
 
+	// « Jouez 1 partie multijoueur » compte une invitation d'ami (seul GAGNER
+	// est exploitable avec un ami complice), mais jamais le solo.
+	it.each([["friendly", true], ["solo", false]] as const)("play_network in %s mode", async (mode, expected) => {
+		const template = ONBOARDING_QUEST_TEMPLATES.find((t) => t.objective === "play_network")!;
+		queueEnsureOnboardingQuests([templateRow({ quest_code: template.code, progress: 0, target: template.target })]);
+		if (expected) mockedDb.query.mockResolvedValueOnce([{}]);
+
+		await progressForMatch(1, 5, mode, false);
+
+		const called = mockedDb.query.mock.calls.some(([sql]) => String(sql).includes("SET progress"));
+		expect(called).toBe(expected);
+	});
+
 	// Décision produit 2026-11-02 : les quêtes de partie annoncées multijoueur
 	// ignorent l'IA et les invitations d'ami. Depuis le 2026-11-22 la garde est
 	// par objectif et non plus en tête de fonction (play_any/win_any comptent le
@@ -214,7 +227,17 @@ describe("progressForPackPurchase", () => {
 
 		await progressForPackPurchase(1, 5);
 
-		expect(mockedDb.query).toHaveBeenLastCalledWith(expect.stringContaining("SET progress = LEAST"), [1]);
+		expect(mockedDb.query).toHaveBeenLastCalledWith(expect.stringContaining("SET progress = LEAST"), [1, 1]);
+	});
+
+	it("increments by the purchased quantity", async () => {
+		const template = ONBOARDING_QUEST_TEMPLATES.find((t) => t.objective === "buy_packs" && t.target === 5)!;
+		queueEnsureOnboardingQuests([templateRow({ quest_code: template.code, progress: 0, target: template.target })]);
+		mockedDb.query.mockResolvedValueOnce([{}]);
+
+		await progressForPackPurchase(1, 5, 3);
+
+		expect(mockedDb.query).toHaveBeenLastCalledWith(expect.stringContaining("SET progress = LEAST"), [3, 1]);
 	});
 });
 
