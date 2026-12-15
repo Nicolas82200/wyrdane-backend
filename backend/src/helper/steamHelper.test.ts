@@ -25,6 +25,49 @@ afterEach(() => {
 });
 
 describe("authenticateSteamTicket", () => {
+	// STEAM_APP_ID porte le jeu en boutique ET son Playtest : un ticket n'est
+	// valide que pour l'AppID qui l'a émis, donc chaque AppID configuré est
+	// essayé avant de refuser (incident du 2026-12-15 : le client playtest
+	// prenait 401 sur un backend qui n'attendait que l'AppID de la boutique).
+	it("valide un ticket émis par le second AppID configuré", async () => {
+		process.env.NODE_ENV = "production";
+		process.env.STEAM_APP_ID = "5052390,5078370";
+		const refused = JSON.stringify({
+			response: { error: { errorcode: 101, errordesc: "Invalid ticket" } },
+		});
+		const accepted = JSON.stringify({
+			response: {
+				params: {
+					result: "OK",
+					steamid: "76561198043135672",
+					ownersteamid: "76561198043135672",
+					vacbanned: false,
+					publisherbanned: false,
+				},
+			},
+		});
+		const fetchMock = vi
+			.fn()
+			.mockResolvedValueOnce({ status: 200, text: () => Promise.resolve(refused) })
+			.mockResolvedValueOnce({ status: 200, text: () => Promise.resolve(accepted) });
+		vi.stubGlobal("fetch", fetchMock);
+
+		expect(await authenticateSteamTicket("abcdef")).toBe("76561198043135672");
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+		expect(String(fetchMock.mock.calls[0][0])).toContain("appid=5052390");
+		expect(String(fetchMock.mock.calls[1][0])).toContain("appid=5078370");
+	});
+
+	it("refuse quand aucun AppID configuré ne valide le ticket", async () => {
+		process.env.NODE_ENV = "production";
+		process.env.STEAM_APP_ID = "5052390,5078370";
+		mockFetchOnce(
+			JSON.stringify({ response: { error: { errorcode: 101, errordesc: "Invalid ticket" } } }),
+		);
+
+		expect(await authenticateSteamTicket("abcdef")).toBeNull();
+	});
+
 	// Voir steamHelper.ts : une licence partagée permettrait de multiplier les
 	// comptes depuis un seul achat (farm de parrainages, collusion en classé).
 	it("refuse un ticket joué via le partage familial Steam", async () => {
