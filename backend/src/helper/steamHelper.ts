@@ -47,7 +47,18 @@ const DEV_TICKET_PREFIX = "DEV:";
 // en production est une faiblesse d'authentification assumée, mais elle doit
 // rester visible plutôt que de se fondre dans la configuration.
 const STEAM_TEST_APP_ID = "480";
-if (process.env.NODE_ENV === "production" && process.env.STEAM_APP_ID === STEAM_TEST_APP_ID) {
+// STEAM_APP_ID accepte plusieurs AppID séparés par une virgule : le jeu en
+// boutique (5052390) et son Playtest (5078370) sont deux applications Steam
+// distinctes, et un ticket de session n'est valide que pour l'AppID qui l'a
+// émis. Avec une seule valeur, basculer le client sur le Playtest renvoyait
+// 401 à tous ses joueurs (incident du 2026-12-15).
+const steamAppIds = (): string[] =>
+  (process.env.STEAM_APP_ID ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+
+if (process.env.NODE_ENV === "production" && steamAppIds().includes(STEAM_TEST_APP_ID)) {
   console.warn(
     "⚠️  STEAM_APP_ID=480 (Spacewar) en production : les tickets de session ne " +
       "prouvent ni la possession du jeu ni leur provenance (voir l'en-tête de " +
@@ -68,31 +79,48 @@ const authenticateSteamTicket = async (ticket: string): Promise<string | null> =
     return ticket.slice(DEV_TICKET_PREFIX.length);
   }
 
-  const { STEAM_WEB_API_KEY, STEAM_APP_ID } = process.env;
-  const url = new URL(
-    "https://api.steampowered.com/ISteamUserAuth/AuthenticateUserTicket/v1/",
-  );
-  url.searchParams.set("key", STEAM_WEB_API_KEY as string);
-  url.searchParams.set("appid", STEAM_APP_ID as string);
-  url.searchParams.set("ticket", ticket);
-
-  const res = await fetch(url);
-  const rawBody = await res.text();
-  let data: AuthenticateUserTicketResponse;
-  try {
-    data = JSON.parse(rawBody) as AuthenticateUserTicketResponse;
-  } catch {
-    // Steam répond parfois en HTML (clé Publisher invalide/manquante, endpoint
-    // injoignable) au lieu du JSON attendu : on log un message exploitable au
-    // lieu de laisser planter sur un SyntaxError opaque à la fermeture du parse.
-    console.error(
-      `authenticateSteamTicket: réponse non-JSON de Steam (status ${res.status}) : ${rawBody.slice(0, 200)}`,
-    );
+  const { STEAM_WEB_API_KEY } = process.env;
+  const appIds = steamAppIds();
+  if (appIds.length === 0) {
+    console.error("authenticateSteamTicket: STEAM_APP_ID absent de la configuration");
     return null;
   }
 
-  const params = data.response?.params;
-  if (!params || params.result !== "OK") return null;
+  // Un ticket ne vaut que pour l'AppID qui l'a emis, et rien dans la requête ne
+  // dit lequel c'est : on essaie chaque AppID configuré jusqu'à ce que Steam en
+  // valide un. Deux appels au pire (jeu + playtest), uniquement sur un échec.
+  let params: NonNullable<AuthenticateUserTicketResponse["response"]>["params"];
+  for (const appId of appIds) {
+    const url = new URL(
+      "https://api.steampowered.com/ISteamUserAuth/AuthenticateUserTicket/v1/",
+    );
+    url.searchParams.set("key", STEAM_WEB_API_KEY as string);
+    url.searchParams.set("appid", appId);
+    url.searchParams.set("ticket", ticket);
+
+    const res = await fetch(url);
+    const rawBody = await res.text();
+    let data: AuthenticateUserTicketResponse;
+    try {
+      data = JSON.parse(rawBody) as AuthenticateUserTicketResponse;
+    } catch {
+      // Steam répond parfois en HTML (clé Publisher invalide/manquante, endpoint
+      // injoignable) au lieu du JSON attendu : on log un message exploitable au
+      // lieu de laisser planter sur un SyntaxError opaque à la fermeture du parse.
+      console.error(
+        `authenticateSteamTicket: réponse non-JSON de Steam (status ${res.status}) : ${rawBody.slice(0, 200)}`,
+      );
+      continue;
+    }
+
+    const candidate = data.response?.params;
+    if (candidate && candidate.result === "OK") {
+      params = candidate;
+      break;
+    }
+  }
+
+  if (!params) return null;
   if (params.vacbanned || params.publisherbanned) return null;
   // ownersteamid != steamid = le jeu est joué via le partage familial Steam.
   // Refusé par défaut : c'est le vecteur le plus simple pour multiplier les
