@@ -87,6 +87,12 @@ interface DrawResult extends DrawableCardRow {
 	goldEarned: number;
 }
 
+// Artefact est exclue du tirage (2026-12-18) : race neutre sans pack dédié,
+// ses cartes ne tombaient donc que dans le pack multirace, où le client en
+// affichait une de moins (PackShop.build_entries ignore en silence une carte
+// absente de son catalogue local).
+const DRAWABLE_WHERE = "card_type != 'Ressource' AND race != 'Artefact'";
+
 // Les cartes-ressource ne sont pas de vraies récompenses de collection (une
 // poignée par race, déjà données par claim-starter) : exclues du pool.
 // `race` vaut multirace (ou est omis) : tirage dans toutes les races, comme
@@ -95,12 +101,12 @@ interface DrawResult extends DrawableCardRow {
 const fetchDrawablePool = async (race: string = MULTIRACE_PACK): Promise<DrawableCardRow[]> => {
 	if (race === MULTIRACE_PACK) {
 		const [rows] = await db.query<DrawableCardRow[]>(
-			"SELECT * FROM cards WHERE card_type != 'Ressource'",
+			`SELECT * FROM cards WHERE ${DRAWABLE_WHERE}`,
 		);
 		return rows;
 	}
 	const [rows] = await db.query<DrawableCardRow[]>(
-		"SELECT * FROM cards WHERE card_type != 'Ressource' AND race = ?",
+		`SELECT * FROM cards WHERE ${DRAWABLE_WHERE} AND race = ?`,
 		[cardsRaceFor(race)],
 	);
 	return rows;
