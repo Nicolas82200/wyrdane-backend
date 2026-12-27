@@ -20,6 +20,21 @@ const SANDBOX = ["1", "true", "yes"].includes(
 
 const MICROTXN_INTERFACE = SANDBOX ? "ISteamMicroTxnSandbox" : "ISteamMicroTxn";
 
+// ⚠ `STEAM_APP_ID` accepte une LISTE séparée par des virgules (le jeu et son
+// Playtest sont deux applications Steam distinctes, voir steamHelper.ts), mais
+// l'API Steam n'accepte qu'UN seul appid par requête. Sans ce découpage,
+// `appid=5052390,5078370` part tel quel et chaque appel MicroTxn échoue en
+// « WebAPIKey does not have access to app ... » — côté joueur, un opaque
+// « Transaction refusée » avant même que l'overlay ne s'ouvre.
+// ⚠ Le premier de la liste doit donc être l'application que le CLIENT fait
+// réellement tourner (SteamService.APP_ID côté jeu) : Steam n'autorise un achat
+// que pour l'app qui l'a ouvert, et c'est elle qui émet le callback
+// `microtransaction_auth_response`. Pendant le Playtest, cet ordre est donc
+// `STEAM_APP_ID=5078370,5052390` — l'inverse ouvrirait la transaction sur une
+// application que le joueur n'exécute pas.
+const microtxnAppId = (): string =>
+	(process.env.STEAM_APP_ID ?? "").split(",")[0].trim();
+
 if (SANDBOX && process.env.NODE_ENV === "production") {
 	console.warn(
 		"⚠️  STEAM_MICROTXN_SANDBOX actif en production : tous les achats de la " +
@@ -84,7 +99,7 @@ const initTxn = async (
 	steamId: string,
 	item: InitTxnItem,
 ): Promise<string | null> => {
-	const { STEAM_WEB_API_KEY, STEAM_APP_ID } = process.env;
+	const { STEAM_WEB_API_KEY } = process.env;
 	const url = new URL(
 		`https://partner.steam-api.com/${MICROTXN_INTERFACE}/InitTxn/v3/`,
 	);
@@ -93,7 +108,7 @@ const initTxn = async (
 		key: STEAM_WEB_API_KEY as string,
 		orderid: String(orderId),
 		steamid: steamId,
-		appid: STEAM_APP_ID as string,
+		appid: microtxnAppId(),
 		itemcount: "1",
 		language: "fr",
 		currency: item.currency,
@@ -107,12 +122,23 @@ const initTxn = async (
 	const res = await fetch(url, { method: "POST", body });
 	const data = await readSteamJson<InitTxnResponse>(res);
 
-	if (!data || data.response?.result !== "OK") return null;
+	if (!data || data.response?.result !== "OK") {
+		// Le seul des quatre appels qui échouait en SILENCE : la route rend un 502,
+		// le client affiche « Transaction refusée », et rien nulle part ne dit
+		// pourquoi. Un 403 de l'hôte partenaire (clé non Publisher, ou sans la
+		// permission Microtransactions) est pourtant la cause la plus probable, et
+		// elle se lit en une ligne.
+		console.warn(
+			`[steam] InitTxn refusé pour la commande ${orderId} (HTTP ${res.status}) : ` +
+				`${JSON.stringify(data?.response?.error ?? null)}`,
+		);
+		return null;
+	}
 	return data.response.params?.transid ?? null;
 };
 
 const finalizeTxn = async (orderId: number): Promise<boolean> => {
-	const { STEAM_WEB_API_KEY, STEAM_APP_ID } = process.env;
+	const { STEAM_WEB_API_KEY } = process.env;
 	const url = new URL(
 		`https://partner.steam-api.com/${MICROTXN_INTERFACE}/FinalizeTxn/v2/`,
 	);
@@ -120,7 +146,7 @@ const finalizeTxn = async (orderId: number): Promise<boolean> => {
 	const body = new URLSearchParams({
 		key: STEAM_WEB_API_KEY as string,
 		orderid: String(orderId),
-		appid: STEAM_APP_ID as string,
+		appid: microtxnAppId(),
 	});
 
 	const res = await fetch(url, { method: "POST", body });
@@ -160,13 +186,13 @@ const getUserInfo = async (steamId: string): Promise<SteamUserInfo | null> => {
 	const cached = userInfoCache.get(steamId);
 	if (cached && Date.now() - cached.at < USER_INFO_TTL_MS) return cached.info;
 
-	const { STEAM_WEB_API_KEY, STEAM_APP_ID } = process.env;
+	const { STEAM_WEB_API_KEY } = process.env;
 	const url = new URL(
 		`https://partner.steam-api.com/${MICROTXN_INTERFACE}/GetUserInfo/v2/`,
 	);
 	url.searchParams.set("key", STEAM_WEB_API_KEY as string);
 	url.searchParams.set("steamid", steamId);
-	url.searchParams.set("appid", STEAM_APP_ID as string);
+	url.searchParams.set("appid", microtxnAppId());
 
 	const res = await fetch(url);
 	const data = await readSteamJson<GetUserInfoResponse>(res);
@@ -248,12 +274,12 @@ interface QueryTxnResponse {
 // conclure — traiter une panne d'API comme un échec de paiement reviendrait à
 // annuler des achats valides.
 const queryTxn = async (orderId: number): Promise<string | null> => {
-	const { STEAM_WEB_API_KEY, STEAM_APP_ID } = process.env;
+	const { STEAM_WEB_API_KEY } = process.env;
 	const url = new URL(
 		`https://partner.steam-api.com/${MICROTXN_INTERFACE}/QueryTxn/v3/`,
 	);
 	url.searchParams.set("key", STEAM_WEB_API_KEY as string);
-	url.searchParams.set("appid", STEAM_APP_ID as string);
+	url.searchParams.set("appid", microtxnAppId());
 	url.searchParams.set("orderid", String(orderId));
 
 	const res = await fetch(url);
