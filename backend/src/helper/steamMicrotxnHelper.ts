@@ -67,7 +67,9 @@ const readSteamJson = async <T>(res: Response): Promise<T | null> => {
 };
 
 interface InitTxnItem {
-	itemId: string;
+	// Entier non signé 32 bits défini par l'éditeur. Steam refuse toute valeur
+	// non numérique, et son refus arrive en HTTP 200 : seul `errorcode` le dit.
+	itemId: number;
 	quantity: number;
 	// Montant dans les UNITÉS MINEURES de `currency` : des centimes pour EUR,
 	// USD ou GBP, mais des yens entiers pour JPY, qui n'a pas de subdivision.
@@ -114,7 +116,7 @@ const initTxn = async (
 		itemcount: "1",
 		language: "fr",
 		currency: item.currency,
-		"itemid[0]": item.itemId,
+		"itemid[0]": String(item.itemId),
 		"qty[0]": String(item.quantity),
 		"amount[0]": String(item.amount),
 		"description[0]": item.description,

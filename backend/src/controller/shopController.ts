@@ -118,8 +118,16 @@ const initPurchase = async (req: Request, res: Response): Promise<void> => {
 
 		const orderId = await createPendingPurchase(userId, itemId, amount, info.currency);
 
+		// ⚠ `itemid` doit être un ENTIER pour Steam, pas le slug `steam_item_id`
+		// (« Item 0 - Invalid item id », errorcode 3, avec un HTTP 200 trompeur).
+		// L'id auto-incrémenté de la ligne fait l'affaire et est déjà l'identifiant
+		// public de l'item — c'est lui que le client envoie ici et que
+		// `user_cosmetics` référence. `steam_item_id` reste la clé de JOINTURE
+		// stable entre les bases (voir le commentaire de la table), il n'est
+		// simplement jamais transmis à Steam. Le nom lisible de l'article voyage
+		// dans `description`, que le joueur voit dans l'overlay.
 		const transId = await initTxn(orderId, steamId, {
-			itemId: item.steam_item_id,
+			itemId: item.id,
 			quantity: 1,
 			amount,
 			currency: info.currency,
