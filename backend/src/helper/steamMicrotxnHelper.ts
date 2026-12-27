@@ -29,9 +29,11 @@ const MICROTXN_INTERFACE = SANDBOX ? "ISteamMicroTxnSandbox" : "ISteamMicroTxn";
 // ⚠ Le premier de la liste doit donc être l'application que le CLIENT fait
 // réellement tourner (SteamService.APP_ID côté jeu) : Steam n'autorise un achat
 // que pour l'app qui l'a ouvert, et c'est elle qui émet le callback
-// `microtransaction_auth_response`. Pendant le Playtest, cet ordre est donc
-// `STEAM_APP_ID=5078370,5052390` — l'inverse ouvrirait la transaction sur une
-// application que le joueur n'exécute pas.
+// `microtransaction_auth_response`. La boutique vit dans le jeu complet, d'où
+// `STEAM_APP_ID=5052390,...` ; le Playtest n'est là que pour que les tickets de
+// session de ses joueurs soient acceptés, il ne vend rien. Mettre un AppID sans
+// boutique en tête ouvrirait la transaction sur une app que le joueur n'exécute
+// pas.
 const microtxnAppId = (): string =>
 	(process.env.STEAM_APP_ID ?? "").split(",")[0].trim();
 
