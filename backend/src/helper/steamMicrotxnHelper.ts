@@ -29,9 +29,11 @@ const MICROTXN_INTERFACE = SANDBOX ? "ISteamMicroTxnSandbox" : "ISteamMicroTxn";
 // ⚠ Le premier de la liste doit donc être l'application que le CLIENT fait
 // réellement tourner (SteamService.APP_ID côté jeu) : Steam n'autorise un achat
 // que pour l'app qui l'a ouvert, et c'est elle qui émet le callback
-// `microtransaction_auth_response`. Pendant le Playtest, cet ordre est donc
-// `STEAM_APP_ID=5078370,5052390` — l'inverse ouvrirait la transaction sur une
-// application que le joueur n'exécute pas.
+// `microtransaction_auth_response`. La boutique vit dans le jeu complet, d'où
+// `STEAM_APP_ID=5052390,...` ; le Playtest n'est là que pour que les tickets de
+// session de ses joueurs soient acceptés, il ne vend rien. Mettre un AppID sans
+// boutique en tête ouvrirait la transaction sur une app que le joueur n'exécute
+// pas.
 const microtxnAppId = (): string =>
 	(process.env.STEAM_APP_ID ?? "").split(",")[0].trim();
 
@@ -65,7 +67,9 @@ const readSteamJson = async <T>(res: Response): Promise<T | null> => {
 };
 
 interface InitTxnItem {
-	itemId: string;
+	// Entier non signé 32 bits défini par l'éditeur. Steam refuse toute valeur
+	// non numérique, et son refus arrive en HTTP 200 : seul `errorcode` le dit.
+	itemId: number;
 	quantity: number;
 	// Montant dans les UNITÉS MINEURES de `currency` : des centimes pour EUR,
 	// USD ou GBP, mais des yens entiers pour JPY, qui n'a pas de subdivision.
@@ -112,7 +116,7 @@ const initTxn = async (
 		itemcount: "1",
 		language: "fr",
 		currency: item.currency,
-		"itemid[0]": item.itemId,
+		"itemid[0]": String(item.itemId),
 		"qty[0]": String(item.quantity),
 		"amount[0]": String(item.amount),
 		"description[0]": item.description,

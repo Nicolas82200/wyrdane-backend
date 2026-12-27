@@ -129,7 +129,10 @@ describe("initPurchase", () => {
 		expect(initTxn).toHaveBeenCalledWith(
 			99,
 			"765611980000001",
-			expect.objectContaining({ amount: 240, currency: "JPY" }),
+			// `itemId` est l'id NUMÉRIQUE de la ligne, jamais le slug
+			// `steam_item_id` : Steam refuse un itemid non entier, et il le fait
+			// en HTTP 200 (« Item 0 - Invalid item id »).
+			expect.objectContaining({ itemId: 2, amount: 240, currency: "JPY" }),
 		);
 		expect(res.status).toHaveBeenCalledWith(200);
 	});
